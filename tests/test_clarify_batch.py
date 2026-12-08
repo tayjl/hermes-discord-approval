@@ -35,9 +35,8 @@ def test_two_questions_give_two_cards_in_order_with_a_counter_and_no_buttons(mon
     fake, on_prompt, _ = _hooks(monkeypatch)
     _batch(on_prompt, "srq-a", _q("q0", "Red or blue?"), _q("q1", "Small or large?"))
     assert fake.sent == [
-        (flows.with_status(flows.QUESTION_CARD.format(title="My session", question="(1 of 2) Red or blue?"), flows.ANSWER_IN_TERMINAL), []),
-        (flows.with_status("(2 of 2) Small or large?", flows.ANSWER_IN_TERMINAL), []),
-        (flows.FOOTER, []),
+        (flows.with_status(flows.QUESTION_CARD.format(title="My session", counter=" (1 of 2)", question="Red or blue?"), flows.ANSWER_IN_TERMINAL), []),
+        (flows.with_status(flows.QUESTION_CARD.format(title="My session", counter=" (2 of 2)", question="Small or large?"), flows.ANSWER_IN_TERMINAL), []),
     ]
     assert fake.selects == []
     assert set(flows._questions) == {"srq-a.q0", "srq-a.q1"}
@@ -46,7 +45,7 @@ def test_two_questions_give_two_cards_in_order_with_a_counter_and_no_buttons(mon
 def test_one_question_has_no_counter_and_non_dicts_are_skipped(monkeypatch):
     fake, on_prompt, _ = _hooks(monkeypatch)
     _batch(on_prompt, "srq-a", "junk", _q("q0", "Red or blue?"), None)
-    assert fake.sent[0][0] == flows.framed(flows.QUESTION_CARD.format(title="My session", question="Red or blue?"), flows.ANSWER_IN_TERMINAL)
+    assert fake.sent[0][0] == flows.with_status(flows.QUESTION_CARD.format(title="My session", counter="", question="Red or blue?"), flows.ANSWER_IN_TERMINAL)
     assert len(fake.sent) == 1
 
 
@@ -84,7 +83,7 @@ def test_worst_case_card_with_status_fits_discord(monkeypatch):
     fake, on_prompt, _ = _hooks(monkeypatch)
     monkeypatch.setattr(flows, "_lookup_title", lambda session_id: "t" * 100)
     _batch(on_prompt, "srq-a", *[_q(f"q{n}", "q" * 5000) for n in range(5)])
-    assert len(fake.sent) == 6  # five cards and the closing footer
+    assert len(fake.sent) == 5  # one card each, no closing message
     assert all(len(text) < 2000 for text, _ in fake.sent)
     assert all(len(flows.with_status(text, flows.CLOSED)) < 2000 for text, _ in fake.sent)
 
@@ -156,8 +155,8 @@ def _status(calls):
 
 def test_full_cards_have_real_controls_in_order(monkeypatch):
     fake, term, _ = _full(monkeypatch)
-    assert [len(buttons) for _, buttons in fake.sent] == [3, 3, 0]  # two choices and Answer, then the footer
-    assert "(1 of 2) Red or blue?" in fake.sent[0][0] and "(2 of 2) Small or large?" in fake.sent[1][0]
+    assert [len(buttons) for _, buttons in fake.sent] == [3, 3]  # two choices and Answer
+    assert "(1 of 2)" in fake.sent[0][0] and "Red or blue?" in fake.sent[0][0] and "(2 of 2)" in fake.sent[1][0]
     assert fake.sent[0][1][1][1] == term.cid("q0", 1)
     assert set(flows._questions) == {f"{term.rid}.q0", f"{term.rid}.q1"}
     term.end()
@@ -341,11 +340,11 @@ def test_the_profile_override_is_set_inside_owner_scope(monkeypatch, tmp_path):
 
 def test_a_card_still_being_sent_when_the_terminal_answers_ends_as_answered_in_the_terminal(monkeypatch):
     fake, _, _ = _hooks(monkeypatch)
-    entry = flows.Entry(flows.framed("Question?"), [])
+    entry = flows.Entry("Question?", [])
     flows._settle(entry, None, flows.ANSWERED_IN_TERMINAL)  # no message yet, so nothing to edit
     assert fake.edits == []
     asyncio.run(flows._send_question(entry, [], None))
-    assert fake.edits == [(1, flows.framed("Question?", flows.ANSWERED_IN_TERMINAL))]
+    assert fake.edits == [(1, flows.with_status("Question?", flows.ANSWERED_IN_TERMINAL))]
 
 
 def test_the_same_multi_select_answer_from_the_terminal_keeps_the_discord_card(monkeypatch):
@@ -358,10 +357,10 @@ def test_the_same_multi_select_answer_from_the_terminal_keeps_the_discord_card(m
     assert fake.edits == []
 
 
-# --- layout of a batch: header on the first card, only the question on the rest, footer last ---
+# --- layout of a batch: every card is a title line with a counter, the question and its buttons ---
 
-def _no_frame(text):
-    return flows.HEADER not in text and flows.FOOTER not in text and "```" not in text and not any(c in text for c in "\u256d\u256e\u2570\u256f\u2500\u200b")
+def _plain(text):
+    return "```" not in text and not any(c in text for c in "\u256d\u256e\u2570\u256f\u2500\u200b\u2800\x1b")
 
 
 def _three(monkeypatch):
@@ -370,43 +369,38 @@ def _three(monkeypatch):
     return fake, on_settled
 
 
-def test_a_batch_has_the_header_once_only_the_question_after_and_the_footer_last(monkeypatch):
+def test_every_batch_card_is_a_title_with_a_counter_and_the_question(monkeypatch):
     fake, _ = _three(monkeypatch)
     texts = [text for text, _ in fake.sent]
-    assert len(texts) == 4
-    assert texts[0].startswith(flows.HEADER) and flows.FOOTER not in texts[0]
-    for i, text in enumerate(texts[1:3], 2):
-        assert text.startswith(f"({i} of 3) ") and "**Question**" not in text and _no_frame(text)
-    assert texts[3] == flows.FOOTER and fake.sent[3][1] == []
-    assert "(1 of 3)" in texts[0] and "(2 of 3)" in texts[1] and "(3 of 3)" in texts[2]
+    assert len(texts) == 3  # no closing message
+    for i, (text, question) in enumerate(zip(texts, ("one", "two", "three")), 1):
+        assert text.startswith(f"**Question ({i} of 3)** | My session\n{question}") and _plain(text)
 
 
-def test_one_question_stays_one_message_with_header_and_footer(monkeypatch):
+def test_one_question_stays_one_message_with_no_counter(monkeypatch):
     fake, on_prompt, _ = _hooks(monkeypatch)
     _batch(on_prompt, "srq-a", _q("q0", "one"))
-    assert len(fake.sent) == 1 and fake.sent[0][0].startswith(flows.HEADER) and fake.sent[0][0].endswith(flows.FOOTER)
+    assert len(fake.sent) == 1 and fake.sent[0][0].startswith("**Question** | My session\none")
 
 
-def test_status_edits_keep_the_layout_and_never_add_a_footer(monkeypatch):
+def test_status_edits_append_one_bold_line(monkeypatch):
     fake, on_settled = _three(monkeypatch)
     expected = flows.with_status(flows._questions["srq-a.q0"].text, flows.CLOSED)  # the plain card's own status is replaced
     on_settled(prompt_id="srq-a")
-    assert [m for m, _ in fake.edits] == [1, 2, 3]  # the footer message is never edited
+    assert [m for m, _ in fake.edits] == [1, 2, 3]
     first, second, third = (text for _, text in fake.edits)
-    assert first == expected and first.startswith(flows.HEADER) and flows.ANSWER_IN_TERMINAL not in first
-    assert second.startswith("(2 of 3) ") and third.startswith("(3 of 3) ")
-    assert "**Question**" not in second and "**Question**" not in third
-    assert _no_frame(second) and _no_frame(third) and flows.FOOTER not in first
-    assert all(flows.FOOTER not in text and text.endswith(f"**{flows.CLOSED}**") for text in (first, second, third))
+    assert first == expected and flows.ANSWER_IN_TERMINAL not in first
+    assert second.startswith("**Question (2 of 3)**") and third.startswith("**Question (3 of 3)**")
+    assert all(_plain(text) and text.endswith(f"\n\n**{flows.CLOSED}**") for text in (first, second, third))
 
 
-def test_a_click_on_a_batch_card_keeps_its_layout(monkeypatch):
+def test_a_click_on_a_batch_card_appends_the_status(monkeypatch):
     fake, term, _ = _full(monkeypatch)
     for n, qid in enumerate(("q0", "q1")):
         text = fake.sent[n][0]
         edited = _status(fake.click(term.cid(qid, 0), content=text))
-        assert edited == f"{text}\n\n**{flows.ANSWERED.format(answer=QUESTIONS[n]['choices'][0])}**" and flows.FOOTER not in edited
-    assert flows.FOOTER not in _status(fake.click(term.cid("q0", 1), content=fake.sent[0][0]))  # a closed card too
+        assert edited == f"{text}\n\n**{flows.ANSWERED.format(answer=QUESTIONS[n]['choices'][0])}**"
+    assert _status(fake.click(term.cid("q0", 1), content=fake.sent[0][0])).endswith(f"**{flows.CLOSED}**")  # a closed card too
 
 
 def test_a_failed_send_partway_still_lets_the_cards_sent_settle(monkeypatch):
@@ -484,4 +478,4 @@ def test_old_cards_are_swept_and_closed_at_the_next_turn(monkeypatch):
         entry.created -= flows.MAX_AGE_S + 1
     flows.make_ping_hooks(FakeCtx({"away": True}))[0](session_id="s1", turn_id="t1")
     assert flows._questions == {} and flows._batches == {}
-    assert sorted(m for m, _ in fake.edits) == [1, 2, 4] and all(flows.CLOSED in text for _, text in fake.edits)
+    assert sorted(m for m, _ in fake.edits) == [1, 2, 3] and all(flows.CLOSED in text for _, text in fake.edits)

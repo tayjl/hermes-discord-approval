@@ -98,18 +98,18 @@ def test_local_panel_shows_on_bold_and_off_dim(monkeypatch):
     assert "\x1b[1;38;2;255;191;0mon" in ctx.commands["ping"]("on", platform="cli")
 
 
-def test_discord_reply_is_fenced_ansi_and_local_reply_is_not(monkeypatch):
+def test_discord_reply_is_a_plain_list_and_local_reply_is_not(monkeypatch):
     ctx, _ = _setup(monkeypatch)
     owner = type("S", (), {"user_id": int(OWNER)})()
-    y, r, rule = "\x1b[1;38;2;255;216;0m", "\x1b[0m", "\u2500"
-    expected = (f"```ansi\n{y}\u256d{rule * 36}\u256e\n\x1b[7;37m{'-' * 7}{r}{y}HERMES DISCORD APPROVAL"
-                f"\x1b[7;37m{'-' * 8}{r}{y}\n\u2570{rule * 36}\u256f{r}\n"
-                f"away-mode : \x1b[38;5;245moff{r}\nping-mode : {y}on{r}\n```")
-    assert ctx.commands["ping"]("on", source=owner, platform="discord") == expected  # byte for byte
+    assert ctx.commands["ping"]("on", source=owner, platform="discord") == (
+        f"away-mode: off\nping-mode: **on**\n{flows.PING_ON}")
+    assert ctx.commands["ping"]("off", source=owner, platform="discord") == (
+        f"away-mode: off\nping-mode: off\n{flows.PING_OFF}")
     for name in ("away", "ping"):
         for arg in ("on", "off", ""):
             reply = ctx.commands[name](arg, source=owner, platform="discord")
-            assert reply.count("```") == 2 and reply.startswith("```ansi\n") and reply.endswith("\n```")  # one block, no text after
+            assert "```" not in reply and "\x1b" not in reply and len(reply.splitlines()) == 3
+            assert reply.splitlines()[0].startswith("away-mode: ") and reply.splitlines()[1].startswith("ping-mode: ")
     for platform in ("cli", "tui"):
         local = ctx.commands["ping"]("off", platform=platform)
         assert "```" not in local and flows.PING_OFF in local
@@ -139,7 +139,7 @@ def test_discord_other_user_is_refused(monkeypatch):
 def test_discord_owner_and_local_platforms_work(monkeypatch):
     ctx, _ = _setup(monkeypatch)
     owner = type("S", (), {"user_id": int(OWNER)})()
-    assert "away-mode : on" in _plain(ctx.commands["away"]("on", source=owner, platform="discord"))
+    assert ctx.commands["away"]("on", source=owner, platform="discord").startswith("away-mode: **on**\nping-mode: **on**\n")
     for platform in ("cli", "local", "desktop", "dashboard", "tui"):
         assert flows.AWAY_OFF in ctx.commands["away"]("off", platform=platform)
 

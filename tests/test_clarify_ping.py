@@ -32,7 +32,7 @@ def _clarify(monkeypatch, question="Which colour?", choices=("Red", "Blue"), mul
 def test_clarify_choices_give_buttons_and_a_click_answers_the_waiter(monkeypatch):
     prompt_id, fake, answer, _ = _clarify(monkeypatch)
     text, buttons = fake.sent[0]
-    assert text == flows.framed(flows.QUESTION_CARD.format(title="My session", question="Which colour?"))
+    assert text == flows.QUESTION_CARD.format(title="My session", counter="", question="Which colour?")
     assert [(label, cid) for label, cid, _ in buttons] == [
         ("Red", f"hda:c:{prompt_id}:0"), ("Blue", f"hda:c:{prompt_id}:1"), (flows.ANSWER_BUTTON, f"hda:c:{prompt_id}:answer"),
     ]
@@ -216,8 +216,8 @@ def _turn(hooks, now, seconds, reply="All done.", turn="t1", parent="", complete
 def test_ping_after_181_seconds_has_outcome_duration_title_and_quoted_lines(monkeypatch):
     fake, now, hooks = _ping(monkeypatch)
     _turn(hooks, now, 181, "one\n\n  two  \nthree\nfour\nfive\nsix\nseven")
-    assert fake.sent == [(flows.framed(flows.PING.format(outcome="Done", duration="3 min", title="Title s1")
-                                       + "\n> one\n> two\n> three\n> four\n> five"), [])]
+    assert fake.sent == [(flows.PING.format(outcome="Done", duration="3 min", title="Title s1")
+                          + "\n> one\n> two\n> three\n> four\n> five", [])]
     assert flows._starts == {} and flows._replies == {}
 
 
@@ -252,13 +252,13 @@ def test_ping_duration_format_and_missing_reply(monkeypatch):
     assert flows._duration(3600) == "1 h 0 min" and flows._duration(3900) == "1 h 5 min"
     fake, now, hooks = _ping(monkeypatch)
     _turn(hooks, now, 200, reply=None)
-    assert fake.sent == [(flows.framed(flows.PING.format(outcome="Done", duration="3 min", title="Title s1")), [])]
+    assert fake.sent == [(flows.PING.format(outcome="Done", duration="3 min", title="Title s1"), [])]
 
 
 def test_ping_excerpt_is_capped(monkeypatch):
     fake, now, hooks = _ping(monkeypatch)
     _turn(hooks, now, 200, "word " * 400)
-    quoted = "> " + fake.sent[0][0].split("\n> ", 1)[1].removesuffix(f"\n{flows.FOOTER}")
+    quoted = "> " + fake.sent[0][0].split("\n> ", 1)[1]
     assert quoted.startswith("> word") and len(quoted) <= flows.REPLY_CHARS + 2
 
 

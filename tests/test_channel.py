@@ -52,13 +52,12 @@ def test_a_channel_setting_that_is_not_digits_means_dm(monkeypatch):
     assert flows._channel() == CHANNEL
 
 
-def test_batch_mentions_message_one_only_and_the_footer_has_none(monkeypatch):
+def test_batch_mentions_message_one_only(monkeypatch):
     fake, on_prompt, _ = _hooks(monkeypatch)
     _use(monkeypatch, FakeCtx({"away": True}))
     _batch(on_prompt, "srq-a", _q("q0", "one"), _q("q1", "two"))
-    assert fake.routes == [(CHANNEL, True), (CHANNEL, False), (CHANNEL, False)]
-    assert [t for t, _ in fake.sent][2] == flows.FOOTER  # layout unchanged: header on 1, footer alone last
-    assert fake.sent[0][0].startswith(flows.HEADER) and not fake.sent[1][0].startswith(flows.HEADER)
+    assert fake.routes == [(CHANNEL, True), (CHANNEL, False)]
+    assert [t.split("\n")[0] for t, _ in fake.sent] == ["**Question (1 of 2)** | My session", "**Question (2 of 2)** | My session"]
 
 
 def test_a_ping_goes_to_the_channel_with_a_mention(monkeypatch):
@@ -173,7 +172,7 @@ def test_a_status_edit_keeps_the_mention_once(monkeypatch):
 def test_cards_with_the_mention_and_the_longest_status_fit_discord(monkeypatch):
     longest = max(flows.STATUS_LINES, key=flows._units)
     for ch in ("a", "\U0001F600"):
-        card = flows.framed(flows.approval_card(ch * 5000, "d" * 500, "t" * 100, "5 minutes"))
+        card = flows.approval_card(ch * 5000, "d" * 500, "t" * 100, "5 minutes")
         assert flows._units(MENTION + flows.with_status(card, longest)) <= 2000
         question = flows._card("t" * 100, ch * 5000)
         assert flows._units(MENTION + flows.with_status(question, longest)) <= 2000
@@ -246,7 +245,7 @@ def test_a_batch_stays_in_one_destination_and_warns_once(monkeypatch):
     assert len([r for r in records if r.levelname == "WARNING"]) == 1
 
 
-def test_send_batch_shares_one_route_across_cards_and_footer(monkeypatch):
+def test_send_batch_shares_one_route_across_cards(monkeypatch):
     fake, on_prompt, _ = _hooks(monkeypatch)
     routes = []
     real = fake.send
@@ -258,4 +257,4 @@ def test_send_batch_shares_one_route_across_cards_and_footer(monkeypatch):
     monkeypatch.setattr(flows.connection, "send", spy)
     _use(monkeypatch, FakeCtx({"away": True}))
     _batch(on_prompt, "srq-a", _q("q0", "one"), _q("q1", "two"))
-    assert len(routes) == 3 and routes[0] is not None and all(r is routes[0] for r in routes)
+    assert len(routes) == 2 and routes[0] is not None and all(r is routes[0] for r in routes)

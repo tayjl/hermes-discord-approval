@@ -223,8 +223,8 @@ def test_long_command_is_clipped_and_backticks_neutralised(monkeypatch):
     _wait(lambda: fake.sent)
     text, buttons = fake.sent[0]
     assert flows.CUT_SHORT in text and "x" * flows.COMMAND_CHARS not in text and len(text) < 2000
-    assert text.count("```") == 6  # header, code box and footer only
-    assert text.removesuffix(f"\n{flows.FOOTER}").endswith(flows.TOO_LONG)
+    assert text.count("```") == 2  # the code block only
+    assert text.endswith(flows.TOO_LONG)
     assert [label for label, _, _ in buttons] == [flows.BTN_ONCE, flows.BTN_SESSION, flows.BTN_DENY]  # still approvable
     assert text.count(flows.TOO_LONG) == 1
     assert flows.CLOSED not in fake.click(f"hda:a:{request.request_id}:once")[0][1]
@@ -246,7 +246,7 @@ def test_worst_case_cards_and_their_edited_form_fit_discord(monkeypatch):
     assert len(flows.with_status(text, flows.TIMED_OUT)) < 2000
     fake.click(_custom_id(fake, "deny"))
     run.finish()
-    card = flows.framed(flows.QUESTION_CARD.format(title=title, question="q" * flows.QUESTION_CHARS))
+    card = flows.QUESTION_CARD.format(title=title, counter="", question="q" * flows.QUESTION_CHARS)
     assert len(flows.with_status(card, flows.ANSWERED.format(answer="a" * flows.ANSWER_CHARS))) < 2000
 
 
@@ -257,33 +257,33 @@ def test_the_card_with_every_warning_and_the_longest_command_fits_discord():
     for line in (flows.TOO_LONG, flows.HIDDEN, flows.CONTROL, flows.EDIT):
         assert line in text
     longest = max(flows.STATUS_LINES, key=len)
-    assert len(flows.with_status(flows.framed(text), longest)) < 2000
+    assert len(flows.with_status(text, longest)) < 2000
     assert flows.COMMAND_CHARS == 1500 and flows.TITLE_CHARS == 100 and flows.DESCRIPTION_CHARS == 200
 
 
 def test_a_plain_command_fills_the_room_and_clips_past_it():
     card = lambda n: flows.approval_card("x" * n, "why", "Title", "300 seconds")
     assert flows.COMMAND_CHARS == 1500
-    full = card(1400)  # the header, footer and a reserved status line leave room for a little over 1400
-    assert "x" * 1400 in full and flows.CUT_SHORT not in full and flows.TOO_LONG not in full
-    assert len(flows.with_status(flows.framed(full), max(flows.STATUS_LINES, key=len))) < 2000
+    full = card(1500)  # the title, the text lines and a reserved status line still leave room for the 1500 maximum
+    assert "x" * 1500 in full and flows.CUT_SHORT not in full and flows.TOO_LONG not in full
+    assert len(flows.with_status(full, max(flows.STATUS_LINES, key=len))) < 2000
     clipped = card(1501)
     assert "x" * 1501 not in clipped and flows.CUT_SHORT in clipped and flows.TOO_LONG in clipped
-    assert "x" * 1300 in clipped and len(flows.with_status(flows.framed(clipped), max(flows.STATUS_LINES, key=len))) < 2000
+    assert "x" * 1300 in clipped and len(flows.with_status(clipped, max(flows.STATUS_LINES, key=len))) < 2000
 
 
 def test_a_long_title_and_description_shrink_the_command_room_only_when_needed():
     text = flows.approval_card("\x1b" + "x" * 3000 + " Authorization: Bearer " + SECRET, "d" * 1000, "T" * flows.TITLE_CHARS, "300 seconds", edit=True)
     assert flows.CUT_SHORT in text and "x" * 1400 not in text  # clipped well below 1500 shown characters
-    assert len(flows.with_status(flows.framed(text), max(flows.STATUS_LINES, key=len))) < 2000
+    assert len(flows.with_status(text, max(flows.STATUS_LINES, key=len))) < 2000
 
 
 def test_a_long_command_of_control_characters_without_a_secret_is_clipped_with_escapes():
     units = lambda s: len(s.encode("utf-16-le")) // 2
     text = flows.approval_card("\x1b" * 500, "d" * 1000, "T" * flows.TITLE_CHARS, "300 seconds", edit=True)
     assert flows.CUT_SHORT in text and flows.CONTROL in text and flows.HIDDEN not in text
-    assert "\\x1b" in text and "\x1b\x1b" not in text  # the card's own colour codes use single ESC
-    assert units(flows.with_status(flows.framed(text), max(flows.STATUS_LINES, key=len))) < 2000
+    assert "\\x1b" in text and "\x1b\x1b" not in text
+    assert units(flows.with_status(text, max(flows.STATUS_LINES, key=len))) < 2000
 
 
 def test_command_cannot_fake_colours_or_close_the_box(monkeypatch):
@@ -311,7 +311,7 @@ def test_four_or_more_backticks_cannot_close_the_fence(monkeypatch):
         _, fake, present = _setup(monkeypatch)
         run = Running(present, _req(command="a" + "`" * ticks + "\n**Why:** fine"))
         _wait(lambda: fake.sent)
-        assert fake.sent[0][0].count("```") == 6, ticks
+        assert fake.sent[0][0].count("```") == 2, ticks
         fake.click(_custom_id(fake, "deny"))
         run.finish()
 
@@ -347,7 +347,7 @@ def test_title_from_pre_hook_is_in_the_card(monkeypatch):
     flows.make_pre_approval_request(ctx)(request_id=request.request_id, session_id="s1", surface=flows.SURFACE)
     run = Running(present, request)
     _wait(lambda: fake.sent)
-    assert "**Approval needed** | __Title of s1__\n" in fake.sent[0][0] and flows._titles == {}
+    assert "**Approval needed** | Title of s1\n" in fake.sent[0][0] and flows._titles == {}
     fake.click(_custom_id(fake, "deny"))
     run.finish()
 
@@ -379,7 +379,7 @@ def test_approval_prompt_notice_sends_text_without_buttons_once(monkeypatch):
     notice(session_id="s1", kind="sudo", prompt_id="p")
     assert fake.sent == []
     notice(session_id="s1", kind="approval", prompt_id="p")
-    assert fake.sent == [(flows.framed(flows.SUBAGENT_WAITING.format(title="My session")), [])]
+    assert fake.sent == [(flows.SUBAGENT_WAITING.format(title="My session"), [])]
     notice(session_id="s1", kind="approval", prompt_id="p")  # one DM per prompt
     assert len(fake.sent) == 1
     ctx.config["away"] = False
@@ -509,7 +509,7 @@ def test_a_subagent_approval_that_cannot_be_found_falls_back_to_the_waiting_noti
     notice(session_id="s1", kind="approval", prompt_id="p", params={"choices": ALL})  # not in the queue
     _queue(monkeypatch, "q")
     notice(session_id="s1", kind="approval", prompt_id="q", params=None)  # no choices to honour
-    assert fake.sent == [(flows.framed(flows.SUBAGENT_WAITING.format(title="My session")), [])] * 2
+    assert fake.sent == [(flows.SUBAGENT_WAITING.format(title="My session"), [])] * 2
 
 
 def test_a_first_dm_that_fails_leaves_nothing_registered(monkeypatch):

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Every Discord message is now plain markdown: a bold title line, short text lines and a normal code block. The ANSI header, dividers, code box and footer are gone, and so is the closing message of a batch. Each batch card is its own title line with a counter, the question and its buttons. A status is a bold line added at the end. The `/away` and `/ping` replies in Discord are a short plain list. Terminal replies are unchanged. Commands now show up to 1500 characters on a plain card.
 - New `channel` setting: post cards and pings to a server channel instead of your DM, with an @mention of you (first message of a batch only). Empty keeps the DM. Falls back to the DM, with one warning, if the channel can't be used. Only you can be pinged. A batch never splits between channel and DM. Settling a card by click keeps the mention and still blocks @everyone and roles. Cards keep 24 characters free for the mention.
 
 ## 1.0.0

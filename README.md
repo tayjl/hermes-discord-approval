@@ -62,7 +62,7 @@ hermes config set plugins.entries.discord-approval.settings.channel <home channe
 ```
 
 - The setting is read on every send. Empty (the default) means DM. Use digits only. Restart the gateway if the change does not apply.
-- Approval cards, question cards, the closing line of a batch and long-turn pings all go there. The bot needs View Channel and Send Messages in that channel.
+- Approval cards, question cards and long-turn pings all go there. The bot needs View Channel and Send Messages in that channel.
 - The card starts with an @mention of you, so your phone notifies. A batch mentions you on its first message only. The mention is the only ping allowed: `@everyone` and role mentions in a command never fire. A status edit keeps the mention and does not ping again.
 - If the channel can't be reached or the bot may not post there, one warning is logged and the card goes to your DM instead, so an approval is never lost. A batch stays in one place: after a failure the rest of it goes to the DM. If Discord accepted a channel post but the call timed out on our side, the DM fallback can post the same card twice. Answer either one.
 - **Everyone who can see the channel sees the command text, session title, questions and reply excerpts.** Secrets are still redacted, but use a private channel. Only you can press the buttons.

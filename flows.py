@@ -33,24 +33,9 @@ USAGE_PING = "Use /ping, /ping on or /ping off."
 NOT_ALLOWED = "Only the owner can use this."
 SAVE_FAILED = "Could not save the setting."
 
-# Same look as the daily digest. Escape codes count toward Discord's 2000 characters.
-_YELLOW, _RESET, _REVERSED = "\x1b[1;38;2;255;216;0m", "\x1b[0m", "\x1b[7;37m"
-_RULE = "\u2500"
-_GREY = "\x1b[38;5;245m"
+CODE_BOX = "```\n{code}\n```"
 
-
-def _header_lines(title):
-    return (f"{_YELLOW}\u256d{_RULE * 36}\u256e\n"
-            f"{_REVERSED}{'-' * 7}{_RESET}{_YELLOW}{title}{_REVERSED}{'-' * (31 - len(title))}{_RESET}{_YELLOW}\n"
-            f"\u2570{_RULE * 36}\u256f{_RESET}")
-
-
-HEADER_LINES = _header_lines("HERMES DISCORD APPROVAL")
-HEADER = f"```ansi\n{HEADER_LINES}\n```"
-FOOTER = f"```ansi\n{_YELLOW}\u2570{_RULE * 36}\u256f{_RESET}\n```"
-CODE_BOX = f"```ansi\n{_YELLOW}\u250c{_RULE * 37}{_RESET}\n{{code}}\n{_YELLOW}\u2514{_RULE * 37}{_RESET}\n```"
-
-APPROVAL_CARD = HEADER + "\n**Approval needed** | __{title}__\n{code_box}\nWhy: {description}\nAnswer within {window} or it is denied."
+APPROVAL_CARD = "**Approval needed** | {title}\n{code_box}\nWhy: {description}\nAnswer within {window} or it is denied."
 CUT_SHORT = "(cut short)"
 BTN_ONCE = "Allow once"
 BTN_SESSION = "Allow for this session"
@@ -65,9 +50,9 @@ ANSWER_IN_TERMINAL = "Answer it in the terminal."
 ANSWERED_IN_TERMINAL = "Answered in the terminal."
 NOT_YOURS = "This is not for you."
 UNTITLED = "Untitled session"
-SUBAGENT_WAITING = HEADER + "\n**Waiting in the terminal** | __{title}__\n{title} needs approval in the terminal."
+SUBAGENT_WAITING = "**Waiting in the terminal** | {title}\n{title} needs approval in the terminal."
 
-QUESTION_CARD = HEADER + "\n**Question** | __{title}__\n{question}"
+QUESTION_CARD = "**Question{counter}** | {title}\n{question}"
 ANSWER_BUTTON = "Answer"
 SELECT_HINT = "Pick one or more"
 MODAL_TITLE = "Your answer"
@@ -81,7 +66,7 @@ CONTROL = "This command has hidden characters, shown as escapes. It may not do w
 EDIT = "This also changes a file that is not shown here."
 
 STATUS_LINES = (ALLOWED_ONCE, ALLOWED_SESSION, DENIED, TIMED_OUT, MOVED_TO_TERMINAL, CLOSED, ANSWER_IN_TERMINAL, ANSWERED_IN_TERMINAL, NOT_YOURS)
-PING = HEADER + "\n**{outcome}** after {duration} | __{title}__"
+PING = "**{outcome}** after {duration} | {title}"
 OUTCOME = {"completed": "Done", "failed": "Failed", "interrupted": "Stopped"}
 
 PING_AFTER_S = 180
@@ -117,8 +102,7 @@ def _allowed(source, platform):
 
 
 def _state(label, on):
-    value = f"{_YELLOW}on{_RESET}" if on else f"{_GREY}off{_RESET}"
-    return f"{label} : {value}"
+    return f"{label}: **on**" if on else f"{label}: off"
 
 
 def _local_panel(ctx):
@@ -154,9 +138,8 @@ def _local_panel(ctx):
 def _status_panel(ctx, platform, change=None):
     if platform in LOCAL_PLATFORMS:
         return _local_panel(ctx) + (f"\n{change}" if change else "")
-    lines = "\n".join((_state("away-mode", ctx.get_config("away", False)),
-                       _state("ping-mode", ctx.get_config("ping", False))))
-    return f"```ansi\n{HEADER_LINES}\n{lines}\n```"
+    lines = (_state("away-mode", ctx.get_config("away", False)), _state("ping-mode", ctx.get_config("ping", False)))
+    return "\n".join((*lines, change)) if change else "\n".join(lines)
 
 
 def make_command(ctx, key, on_text, off_text, usage):
@@ -182,7 +165,7 @@ def make_command(ctx, key, on_text, off_text, usage):
 
 class Entry:
     def __init__(self, text, choices, batch=None, route=None):
-        self.text = text  # the message as sent: a batch card has no footer
+        self.text = text  # the message as sent
         self.choices = choices
         self.batch = batch  # (srq, qid) for a card of a terminal-owned clarify batch
         self.route = route  # the session key a subagent approval card resolves on
@@ -318,12 +301,12 @@ def approval_card(command, description, title, window, edit=False):
         text = APPROVAL_CARD.format(title=title, code_box=CODE_BOX.format(code=code), window=window, description=description)
         return "\n".join([text, *lines])
 
-    # Room for the command: what is left after the rest of this card, the footer and the longest status line a later edit adds.
+    # Room for the command: what is left after the rest of this card and the longest status line a later edit adds.
     status = max(_units(line) for line in STATUS_LINES) + len("\n\n****") + MENTION_CHARS
-    room = CARD_CHARS - CARD_MARGIN - status - _units(framed(card("", warnings)))
+    room = CARD_CHARS - CARD_MARGIN - status - _units(card("", warnings))
     if _units(shown) > min(COMMAND_CHARS, room):
         warnings.insert(0, TOO_LONG)
-        room = CARD_CHARS - CARD_MARGIN - status - _units(framed(card(f"\n{CUT_SHORT}", warnings)))
+        room = CARD_CHARS - CARD_MARGIN - status - _units(card(f"\n{CUT_SHORT}", warnings))
         cut = shown.encode("utf-16-le")[:2 * max(0, min(COMMAND_CHARS, room))]
         shown = f"{cut.decode('utf-16-le', 'ignore')}\n{CUT_SHORT}"  # 'ignore' drops a split surrogate pair
     return card(shown, warnings)
@@ -338,15 +321,8 @@ def approval_buttons(request_id, allowed):
     return choices, buttons
 
 
-def framed(text, status=None):
-    """The footer goes last, so a status line sits above it."""
-    return f"{text}\n\n**{status}**\n{FOOTER}" if status else f"{text}\n{FOOTER}"
-
-
 def with_status(content, status):
-    """A card with a footer gets its status above it. A batch card has none and never gets one."""
-    body = content.removesuffix(f"\n{FOOTER}")
-    return framed(body, status) if body != content else f"{body}\n\n**{status}**"
+    return f"{content}\n\n**{status}**"
 
 
 def _settle(entry, choice, line):
@@ -432,7 +408,7 @@ def make_present(ctx):
             title = _titles.pop(request.request_id, UNTITLED)
         text = approval_card(request.command, request.description, title, _window(max(1, deadline - monotonic())))
         choices, buttons = approval_buttons(request.request_id, request.allowed_choices)
-        entry = Entry(framed(text), choices)
+        entry = Entry(text, choices)
         with _lock:
             _pending[request.request_id] = entry
         try:
@@ -516,16 +492,14 @@ def _controls(key, choices, multi):
 
 
 def _card(title, question, n=1, total=1):
-    """Alone, a question has header and footer. In a batch only the first has the header and title line, the rest
-    are just "(N of M) question", and none has a footer: _send_batch sends it last, below the final buttons."""
-    counter = f"({n} of {total}) " if total > 1 else ""
+    """Title line (with a counter in a batch) and the question."""
+    counter = f" ({n} of {total})" if total > 1 else ""
 
     def build(question):
-        text = QUESTION_CARD.format(title=title, question=counter + question) if n == 1 else counter + question
-        return framed(text) if total == 1 else text
+        return QUESTION_CARD.format(title=title, counter=counter, question=question)
 
     # Clip to the room left in UTF-16 units, with the longest status line a later edit adds, as approval_card does.
-    status = max(_units(line) for line in STATUS_LINES) + len("\n\n****") + (MENTION_CHARS if n == 1 else 0)
+    status = max(_units(line) for line in STATUS_LINES) + len("\n\n****") + MENTION_CHARS
     room = CARD_CHARS - CARD_MARGIN - status - _units(build(""))
     cut = _redact(question).encode("utf-16-le")[:2 * max(0, min(QUESTION_CHARS, room))]
     return build(cut.decode("utf-16-le", "ignore"))  # 'ignore' drops a split surrogate pair
@@ -573,8 +547,6 @@ async def _send_batch(cards, channel=""):
     try:
         for n, card in enumerate(cards):  # one at a time, so the messages land in order
             await _send_question(*card, channel=channel, mention=n == 0, route=route)  # only the first message pings
-        if len(cards) > 1:
-            await connection.send(FOOTER, channel=channel, route=route)
     except Exception as e:
         # The cards already sent stay registered, so the settled hook still closes them. A card that never went out has
         # nothing to close, and sending is fire and forget, so only here can its key be dropped.
@@ -660,7 +632,7 @@ def _open_waiting(session_id, prompt_id, params=None):
         logger.warning("discord-approval: pending approval record unavailable (%s)", type(e).__name__)
     choices = (params or {}).get("choices")
     if queued is None or not isinstance(choices, list) or not isinstance(queued[1].get("timeout_s"), (int, float)):
-        entry = Entry(framed(SUBAGENT_WAITING.format(title=title)), [])
+        entry = Entry(SUBAGENT_WAITING.format(title=title), [])
         _send_cards([prompt_id], [(entry, [], None, None)])  # the settled hook closes it with the other cards
         return
     route, data = queued
@@ -669,7 +641,7 @@ def _open_waiting(session_id, prompt_id, params=None):
     text = approval_card(str(data.get("command") or ""), str(data.get("description") or ""), title,
                          _window(data["timeout_s"]), edit="edit" in data or "edit" in (params or {}))
     choices, buttons = approval_buttons(prompt_id, choices)
-    _send_cards([prompt_id], [(Entry(framed(text), choices, route=route), buttons, None, None)])
+    _send_cards([prompt_id], [(Entry(text, choices, route=route), buttons, None, None)])
 
 
 def _open_entry(prompt_id):
@@ -879,7 +851,7 @@ def make_ping_hooks(ctx):
         text = PING.format(outcome=OUTCOME[outcome], duration=_duration(seconds), title=_lookup_title(started[1]))
         excerpt = _excerpt(reply)
         try:
-            _send_soon(connection.send(framed(f"{text}\n{excerpt}" if excerpt else text), channel=_channel(), mention=True))
+            _send_soon(connection.send(f"{text}\n{excerpt}" if excerpt else text, channel=_channel(), mention=True))
         except PassThrough as e:
             logger.warning("discord-approval: ping not sent (%s)", e)
 
